@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111318">
-<title>SoftForm 3D | Prototype 0.4</title>
+<title>SoftForm 3D | Prototype 0.5</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 0.4</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 0.5</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
@@ -50,7 +50,7 @@ try {
   scene.fog = new THREE.Fog(0x111318, 6, 13);
 
   const camera = new THREE.PerspectiveCamera(33, 1, 0.1, 40);
-  camera.position.set(0, 1.05, 5.7);
+  camera.position.set(0, 0.10, 6.35);
 
   const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false, powerPreference:'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
@@ -145,7 +145,13 @@ try {
       for(let i=0;i<=around;i++){
         const a=i/around*Math.PI*2;
         const ca=Math.cos(a), sa=Math.sin(a);
-        const x=rx*ca;
+        // A subtle iliac flare and softer lateral transitions keep the silhouette
+        // from reading as a mathematically perfect vase.
+        const side = Math.pow(Math.abs(ca), 5);
+        const iliac = Math.exp(-Math.pow((t-.49)/.15,2));
+        const hipBlend = Math.exp(-Math.pow((t-.68)/.23,2));
+        const localRx = rx + side*(.018*iliac + .012*hipBlend);
+        const x=localRx*ca;
         let z=rz*sa;
         const back=Math.pow(Math.max(0,-sa),4);
         const front=Math.pow(Math.max(0,sa),4);
@@ -157,8 +163,11 @@ try {
         // Gentle lower-abdominal contour and lumbar hollow.
         z += .035*front*Math.exp(-Math.pow((t-.30)/.22,2));
         z -= .025*back*Math.exp(-Math.pow((t-.28)/.16,2));
+        // Gentle abdominal plane and lumbar transition, blended into the base volume.
+        z += .012*front*Math.exp(-Math.pow((t-.40)/.19,2));
+        z -= .010*back*Math.exp(-Math.pow((t-.43)/.20,2));
         // Very subtle low-frequency surface variation gives the silhouette a less CAD-perfect finish.
-        const organic = (Math.sin(a*5+t*17)+Math.sin(a*9-t*11)*.45)*.0022;
+        const organic = (Math.sin(a*5+t*17)+Math.sin(a*9-t*11)*.45)*.0015;
         z += organic;
         positions.push(x,y,z);
         uvs.push(i/around,t);
@@ -235,13 +244,30 @@ try {
   let down=false, moved=false, lastX=0,lastY=0,startX=0,startY=0;
   let yaw=0, targetYaw=0, pitch=0, targetPitch=0;
   const activePointer=new Set();
+  const pointers = new Map();
+  let pinchStart = 0, pinchCameraZ = camera.position.z;
   function onDown(e){
     down=true; moved=false; startX=lastX=e.clientX; startY=lastY=e.clientY;
     activePointer.add(e.pointerId);
+    pointers.set(e.pointerId, {x:e.clientX,y:e.clientY});
+    if(pointers.size===2){
+      const pts=[...pointers.values()];
+      pinchStart=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);
+      pinchCameraZ=camera.position.z;
+      moved=true;
+    }
     renderer.domElement.setPointerCapture?.(e.pointerId);
   }
   function onMove(e){
     if(!down) return;
+    if(pointers.has(e.pointerId)) pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size===2){
+      const pts=[...pointers.values()];
+      const distance=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);
+      if(pinchStart>0) camera.position.z=THREE.MathUtils.clamp(pinchCameraZ*pinchStart/Math.max(1,distance),4.2,9.0);
+      moved=true;
+      return;
+    }
     const dx=e.clientX-lastX, dy=e.clientY-lastY;
     if(Math.hypot(e.clientX-startX,e.clientY-startY)>5) moved=true;
     if(moved){ targetYaw+=dx*.009; targetPitch=THREE.MathUtils.clamp(targetPitch+dy*.006,-.48,.48); }
@@ -293,8 +319,9 @@ try {
     }
   }
   function onUp(e){
-    if(down && !moved) poke(e);
-    down=false; activePointer.delete(e.pointerId);
+    if(down && !moved && pointers.size<=1) poke(e);
+    down=false; activePointer.delete(e.pointerId); pointers.delete(e.pointerId);
+    if(pointers.size<2) pinchStart=0;
   }
   renderer.domElement.addEventListener('pointerdown',onDown);
   renderer.domElement.addEventListener('pointermove',onMove);
