@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 0.1</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 0.2</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
@@ -207,16 +207,37 @@ try {
     if(!item) return;
     const local=hit.object.worldToLocal(hit.point.clone());
     const pos=item.mesh.geometry.attributes.position;
+    // Press inward from the touched surface. Use a wider influence zone
+    // and a stronger impulse so the response is visible on phone screens.
     const normal=hit.face?.normal?.clone() || new THREE.Vector3(0,0,1);
+    const inward=normal.negate();
+    const radius=.72;
+    let affected=0;
     for(let i=0;i<pos.count;i++){
       const v=new THREE.Vector3().fromBufferAttribute(pos,i);
       const dist=v.distanceTo(local);
-      if(dist<.42){
-        const k=Math.exp(-dist*dist/.028)*.075*item.strength;
+      if(dist<radius){
+        const falloff=Math.exp(-(dist*dist)/.12);
+        const k=falloff*.34*item.strength;
         const idx=i*3;
-        item.velocity[idx]+=normal.x*k;
-        item.velocity[idx+1]+=normal.y*k;
-        item.velocity[idx+2]+=normal.z*k;
+        item.velocity[idx]+=inward.x*k;
+        item.velocity[idx+1]+=inward.y*k;
+        item.velocity[idx+2]+=inward.z*k;
+        affected++;
+      }
+    }
+    // If the hit is on a low-density area, broaden the press slightly.
+    if(affected===0){
+      for(let i=0;i<pos.count;i++){
+        const v=new THREE.Vector3().fromBufferAttribute(pos,i);
+        const dist=v.distanceTo(local);
+        if(dist<1.0){
+          const k=Math.exp(-(dist*dist)/.24)*.22*item.strength;
+          const idx=i*3;
+          item.velocity[idx]+=inward.x*k;
+          item.velocity[idx+1]+=inward.y*k;
+          item.velocity[idx+2]+=inward.z*k;
+        }
       }
     }
   }
@@ -250,7 +271,7 @@ try {
       const p=item.mesh.geometry.attributes.position;
       for(let i=0;i<p.array.length;i++){
         const displacement=p.array[i]-item.base[i];
-        const acceleration=-displacement*42 - item.velocity[i]*8.5;
+        const acceleration=-displacement*34 - item.velocity[i]*6.8;
         item.velocity[i]+=acceleration*step;
         p.array[i]+=item.velocity[i]*step;
       }
