@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#111318">
+<title>SoftForm 3D | Prototype 0.1</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#111318; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  #stage { position:fixed; inset:0; touch-action:none; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; }
+  #hint {
+    position:fixed; left:50%; bottom:max(14px, env(safe-area-inset-bottom));
+    transform:translateX(-50%); padding:9px 13px; border:1px solid #ffffff20;
+    border-radius:999px; color:#e8eaf0; background:#171a20c9; backdrop-filter:blur(12px);
+    font-size:12px; letter-spacing:.02em; white-space:nowrap; pointer-events:none;
+  }
+  #status { position:fixed; top:max(12px,env(safe-area-inset-top)); left:12px;
+    color:#aeb5c2; font-size:10px; letter-spacing:.12em; pointer-events:none; }
+  #error { position:fixed; inset:0; display:none; place-items:center; padding:24px;
+    color:#fff; background:#111318; text-align:center; line-height:1.6; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 0.1</div>
+<div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
+<div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const stage = document.querySelector('#stage');
+const errorBox = document.querySelector('#error');
+
+try {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x111318);
+  scene.fog = new THREE.Fog(0x111318, 6, 13);
+
+  const camera = new THREE.PerspectiveCamera(33, 1, 0.1, 40);
+  camera.position.set(0, 1.05, 5.7);
+
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false, powerPreference:'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  stage.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xe8efff, 0x493a35, 2.0));
+  const key = new THREE.DirectionalLight(0xffe4d4, 3.0);
+  key.position.set(-3.5, 5, 4); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xb8d2ff, 2.1);
+  rim.position.set(3, 2.2, -4); scene.add(rim);
+  const fill = new THREE.PointLight(0xffb48b, 30, 8);
+  fill.position.set(0, 0.5, 3); scene.add(fill);
+
+  const root = new THREE.Group(); scene.add(root);
+
+  const skin = new THREE.MeshPhysicalMaterial({
+    color:0xc98f78, roughness:0.48, metalness:0,
+    clearcoat:0.08, clearcoatRoughness:0.55,
+    sheen:0.22, sheenColor:new THREE.Color(0xe7a995)
+  });
+  const skinLight = new THREE.MeshPhysicalMaterial({
+    color:0xd39b83, roughness:0.5, sheen:0.18,
+    sheenColor:new THREE.Color(0xf1bba4)
+  });
+  const fabric = new THREE.MeshStandardMaterial({
+    color:0x202b43, roughness:0.72, metalness:0.02,
+    side:THREE.DoubleSide
+  });
+
+  // A softly tapered waist-to-hip volume built from a continuous ring surface.
+  function makeTorso() {
+    const rings = 92, around = 128;
+    const positions = [], indices = [], uvs = [];
+    for (let j=0; j<=rings; j++) {
+      const t=j/rings, y=1.55-t*2.55;
+      const hip=Math.exp(-Math.pow((t-.53)/.25,2));
+      const waist=Math.exp(-Math.pow((t-.12)/.13,2));
+      const thigh=Math.exp(-Math.pow((t-.92)/.18,2));
+      const rx=.48 + .32*hip - .11*waist + .05*thigh;
+      const rz=.34 + .15*hip - .035*waist + .025*thigh;
+      for(let i=0;i<=around;i++){
+        const a=i/around*Math.PI*2;
+        const ca=Math.cos(a), sa=Math.sin(a);
+        const x=rx*ca;
+        let z=rz*sa;
+        // Back is negative Z. Add a gentle gluteal projection and a subtle central cleft.
+        if(sa<0){
+          const back=Math.pow(Math.max(0,-sa),5);
+          const cheekLift=Math.exp(-Math.pow((t-.60)/.22,2));
+          z -= .105*back*cheekLift;
+          const cleft=Math.exp(-Math.pow(x/.075,2))*Math.exp(-Math.pow((t-.61)/.20,2));
+          z += .055*back*cleft;
+        }
+        // Lower abdomen and lumbar transition.
+        if(sa>0) z += .035*Math.exp(-Math.pow((t-.28)/.22,2))*sa;
+        positions.push(x,y,z);
+        uvs.push(i/around,t);
+      }
+    }
+    for(let j=0;j<rings;j++) for(let i=0;i<around;i++){
+      const a=j*(around+1)+i, b=a+around+1;
+      indices.push(a,a+1,b,b,a+1,b+1);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+    g.setIndex(indices); g.computeVertexNormals();
+    return g;
+  }
+
+  const deformables=[];
+  function registerDeformable(mesh, strength=1) {
+    const g=mesh.geometry, p=g.attributes.position;
+    const base=p.array.slice(), velocity=new Float32Array(p.array.length);
+    deformables.push({mesh,base,velocity,strength});
+    return mesh;
+  }
+
+  const torso=registerDeformable(new THREE.Mesh(makeTorso(), skin), 1.0);
+  root.add(torso);
+
+  // Rounded cheek volumes soften the silhouette and remain independently deformable.
+  function addEllipsoid(name, pos, scale, mat, strength=0.8, seg=48) {
+    const geo=new THREE.SphereGeometry(1,seg,Math.floor(seg*.75));
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.name=name; mesh.position.set(...pos); mesh.scale.set(...scale);
+    root.add(mesh); registerDeformable(mesh,strength);
+    return mesh;
+  }
+  addEllipsoid('left-glute',[-.245,.02,-.365],[.29,.48,.235],skinLight,.85);
+  addEllipsoid('right-glute',[.245,.02,-.365],[.29,.48,.235],skinLight,.85);
+
+  // Separate upper legs with a visible inner-thigh gap.
+  const leftLeg=addEllipsoid('left-thigh',[-.245,-.91,.005],[.235,.72,.255],skin,.55,56);
+  const rightLeg=addEllipsoid('right-thigh',[.245,-.91,.005],[.235,.72,.255],skin,.55,56);
+  leftLeg.rotation.z=-.035; rightLeg.rotation.z=.035;
+
+  // Simple opaque swimwear panels: coverage is complete; no explicit anatomy is modeled.
+  function panel(points, material) {
+    const shape=new THREE.Shape();
+    shape.moveTo(points[0][0],points[0][1]);
+    for(let i=1;i<points.length;i++) shape.lineTo(points[i][0],points[i][1]);
+    shape.closePath();
+    const geo=new THREE.ShapeGeometry(shape,24);
+    const mesh=new THREE.Mesh(geo,material);
+    mesh.position.z=.365; mesh.rotation.x=0;
+    root.add(mesh); return mesh;
+  }
+  panel([[-.31,.49],[.31,.49],[.20,.18],[.09,-.05],[-.09,-.05],[-.20,.18]],fabric);
+  // Waist band and side straps.
+  const bandGeo=new THREE.TorusGeometry(.49,.025,10,96);
+  const band=new THREE.Mesh(bandGeo,fabric);
+  band.position.set(0,.50,0); band.rotation.x=Math.PI/2; band.scale.set(1,.72,1); root.add(band);
+
+  // Ground plane and understated studio ring.
+  const floor=new THREE.Mesh(new THREE.CircleGeometry(2.4,80),
+    new THREE.MeshBasicMaterial({color:0x171b22}));
+  floor.rotation.x=-Math.PI/2; floor.position.y=-1.72; scene.add(floor);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(1.35,.008,8,100),
+    new THREE.MeshBasicMaterial({color:0x394354,transparent:true,opacity:.55}));
+  ring.rotation.x=Math.PI/2; ring.position.y=-1.70; scene.add(ring);
+
+  // Soft contact shadow.
+  const shadow=new THREE.Mesh(new THREE.CircleGeometry(.95,64),
+    new THREE.MeshBasicMaterial({color:0x050609,transparent:true,opacity:.42}));
+  shadow.rotation.x=-Math.PI/2; shadow.scale.set(1.25,.62,1); shadow.position.set(0,-1.695,0); scene.add(shadow);
+
+  // Pointer interaction: drag orbits; a short tap applies a local spring impulse.
+  const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2();
+  let down=false, moved=false, lastX=0,lastY=0,startX=0,startY=0;
+  let yaw=0, targetYaw=0, pitch=0, targetPitch=0;
+  const activePointer=new Set();
+  function onDown(e){
+    down=true; moved=false; startX=lastX=e.clientX; startY=lastY=e.clientY;
+    activePointer.add(e.pointerId);
+    renderer.domElement.setPointerCapture?.(e.pointerId);
+  }
+  function onMove(e){
+    if(!down) return;
+    const dx=e.clientX-lastX, dy=e.clientY-lastY;
+    if(Math.hypot(e.clientX-startX,e.clientY-startY)>5) moved=true;
+    if(moved){ targetYaw+=dx*.009; targetPitch=THREE.MathUtils.clamp(targetPitch+dy*.006,-.48,.48); }
+    lastX=e.clientX; lastY=e.clientY;
+  }
+  function poke(e){
+    const rect=renderer.domElement.getBoundingClientRect();
+    pointer.x=((e.clientX-rect.left)/rect.width)*2-1;
+    pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;
+    raycaster.setFromCamera(pointer,camera);
+    const hits=raycaster.intersectObjects(deformables.map(d=>d.mesh),false);
+    if(!hits.length) return;
+    const hit=hits[0], item=deformables.find(d=>d.mesh===hit.object);
+    if(!item) return;
+    const local=hit.object.worldToLocal(hit.point.clone());
+    const pos=item.mesh.geometry.attributes.position;
+    const normal=hit.face?.normal?.clone() || new THREE.Vector3(0,0,1);
+    for(let i=0;i<pos.count;i++){
+      const v=new THREE.Vector3().fromBufferAttribute(pos,i);
+      const dist=v.distanceTo(local);
+      if(dist<.42){
+        const k=Math.exp(-dist*dist/.028)*.075*item.strength;
+        const idx=i*3;
+        item.velocity[idx]+=normal.x*k;
+        item.velocity[idx+1]+=normal.y*k;
+        item.velocity[idx+2]+=normal.z*k;
+      }
+    }
+  }
+  function onUp(e){
+    if(down && !moved) poke(e);
+    down=false; activePointer.delete(e.pointerId);
+  }
+  renderer.domElement.addEventListener('pointerdown',onDown);
+  renderer.domElement.addEventListener('pointermove',onMove);
+  renderer.domElement.addEventListener('pointerup',onUp);
+  renderer.domElement.addEventListener('pointercancel',()=>{down=false;});
+
+  const clock=new THREE.Clock();
+  function resize(){
+    const w=stage.clientWidth,h=stage.clientHeight;
+    camera.aspect=w/h; camera.updateProjectionMatrix();
+    renderer.setSize(w,h,false);
+  }
+  new ResizeObserver(resize).observe(stage); resize();
+
+  function animate(){
+    requestAnimationFrame(animate);
+    const dt=Math.min(clock.getDelta(),.033);
+    yaw+=(targetYaw-yaw)*Math.min(1,dt*9);
+    pitch+=(targetPitch-pitch)*Math.min(1,dt*9);
+    root.rotation.y=yaw; root.rotation.x=pitch;
+
+    // Damped spring tissue response, with stable substeps for mobile GPUs.
+    const sub=2, step=dt/sub;
+    for(let s=0;s<sub;s++) for(const item of deformables){
+      const p=item.mesh.geometry.attributes.position;
+      for(let i=0;i<p.array.length;i++){
+        const displacement=p.array[i]-item.base[i];
+        const acceleration=-displacement*42 - item.velocity[i]*8.5;
+        item.velocity[i]+=acceleration*step;
+        p.array[i]+=item.velocity[i]*step;
+      }
+      p.needsUpdate=true;
+      item.mesh.geometry.computeVertexNormals();
+    }
+    renderer.render(scene,camera);
+  }
+  animate();
+} catch (err) {
+  console.error(err);
+  errorBox.style.display='grid';
+}
+</script>
+</body>
+</html>
