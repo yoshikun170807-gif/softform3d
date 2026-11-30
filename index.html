@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111318">
-<title>SoftForm 3D | Prototype 0.3</title>
+<title>SoftForm 3D | Prototype 0.4</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -26,18 +26,20 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 0.3</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 0.4</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
   }
 }
 </script>
 <script type="module">
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const stage = document.querySelector('#stage');
 const errorBox = document.querySelector('#error');
@@ -54,48 +56,72 @@ try {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.0;
   stage.appendChild(renderer.domElement);
 
-  scene.add(new THREE.HemisphereLight(0xf0e9e2, 0x514039, 1.65));
-  const key = new THREE.DirectionalLight(0xffe8dc, 3.35);
+  // Soft studio reflections for more natural skin response.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = studioEnv;
+  pmrem.dispose();
+
+  scene.add(new THREE.HemisphereLight(0xf5eee8, 0x55443d, 1.25));
+  const key = new THREE.DirectionalLight(0xffe7dc, 2.7);
   key.position.set(-3.5, 5, 4); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xc5d8f5, 1.65);
+  const rim = new THREE.DirectionalLight(0xc7d9f4, 1.25);
   rim.position.set(3, 2.2, -4); scene.add(rim);
-  const fill = new THREE.PointLight(0xffb48b, 30, 8);
+  const fill = new THREE.PointLight(0xffc6a8, 18, 8);
   fill.position.set(0, 0.5, 3); scene.add(fill);
 
   const root = new THREE.Group(); scene.add(root);
 
-  // Procedural micro skin texture: restrained pore/noise detail, not a flat plastic surface.
-  const texSize = 256;
-  const texData = new Uint8Array(texSize * texSize * 4);
-  let seed = 7319;
+  // Procedural skin maps: subtle tone variation plus fine, low-contrast micro-relief.
+  const texSize = 512;
+  const colorData = new Uint8Array(texSize * texSize * 4);
+  const bumpData = new Uint8Array(texSize * texSize * 4);
+  let seed = 91827;
   const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  for (let i=0; i<texSize*texSize; i++) {
-    const n = Math.round(118 + rand()*46);
-    const j = i*4;
-    texData[j]=n; texData[j+1]=n; texData[j+2]=n; texData[j+3]=255;
+  const coarse = new Float32Array(texSize * texSize);
+  for (let i=0; i<coarse.length; i++) coarse[i] = rand();
+  for (let y=0; y<texSize; y++) {
+    for (let x=0; x<texSize; x++) {
+      const i=y*texSize+x, j=i*4;
+      const n=coarse[i];
+      const broad=(Math.sin(x*.018+y*.011)+Math.sin(y*.023-x*.009))*.5;
+      const pores=rand();
+      const tone=244 + Math.round((n-.5)*5 + broad*1.7);
+      colorData[j]=tone; colorData[j+1]=tone-7; colorData[j+2]=tone-11; colorData[j+3]=255;
+      const micro=127 + Math.round((n-.5)*17 + (pores>.992 ? -16 : 0) + broad*2);
+      bumpData[j]=micro; bumpData[j+1]=micro; bumpData[j+2]=micro; bumpData[j+3]=255;
+    }
   }
-  const skinBump = new THREE.DataTexture(texData, texSize, texSize, THREE.RGBAFormat);
+  const skinMap = new THREE.DataTexture(colorData, texSize, texSize, THREE.RGBAFormat);
+  skinMap.colorSpace = THREE.SRGBColorSpace;
+  skinMap.wrapS = skinMap.wrapT = THREE.RepeatWrapping;
+  skinMap.repeat.set(2.2, 2.2);
+  skinMap.generateMipmaps = true;
+  skinMap.minFilter = THREE.LinearMipmapLinearFilter;
+  skinMap.magFilter = THREE.LinearFilter;
+  skinMap.needsUpdate = true;
+
+  const skinBump = new THREE.DataTexture(bumpData, texSize, texSize, THREE.RGBAFormat);
   skinBump.wrapS = skinBump.wrapT = THREE.RepeatWrapping;
-  skinBump.repeat.set(2.5, 2.5);
+  skinBump.repeat.set(2.2, 2.2);
   skinBump.generateMipmaps = true;
   skinBump.minFilter = THREE.LinearMipmapLinearFilter;
   skinBump.magFilter = THREE.LinearFilter;
   skinBump.needsUpdate = true;
-
   const skin = new THREE.MeshPhysicalMaterial({
-    color:0xc58b75, roughness:0.56, metalness:0,
-    bumpMap:skinBump, bumpScale:0.026,
-    clearcoat:0.035, clearcoatRoughness:0.68,
-    sheen:0.16, sheenRoughness:0.72,
+    color:0xc58b75, map:skinMap, roughness:0.62, metalness:0,
+    bumpMap:skinBump, bumpScale:0.012,
+    clearcoat:0.015, clearcoatRoughness:0.78,
+    sheen:0.12, sheenRoughness:0.82,
     sheenColor:new THREE.Color(0xe6b09b)
   });
   const skinLight = new THREE.MeshPhysicalMaterial({
-    color:0xce967f, roughness:0.58,
-    bumpMap:skinBump, bumpScale:0.022,
-    sheen:0.14, sheenRoughness:0.75,
+    color:0xce967f, map:skinMap, roughness:0.64,
+    bumpMap:skinBump, bumpScale:0.010,
+    sheen:0.11, sheenRoughness:0.84,
     sheenColor:new THREE.Color(0xf0bba6)
   });
   const fabric = new THREE.MeshStandardMaterial({
@@ -105,7 +131,7 @@ try {
 
   // A softly tapered waist-to-hip volume built from a continuous ring surface.
   function makeTorso() {
-    const rings = 144, around = 192;
+    const rings = 192, around = 256;
     const positions = [], indices = [], uvs = [];
     for (let j=0; j<=rings; j++) {
       const t=j/rings, y=1.58-t*2.62;
@@ -167,8 +193,7 @@ try {
     root.add(mesh); registerDeformable(mesh,strength);
     return mesh;
   }
-  addEllipsoid('left-glute',[-.245,.00,-.365],[.285,.455,.205],skinLight,.72,64);
-  addEllipsoid('right-glute',[.245,.00,-.365],[.285,.455,.205],skinLight,.72,64);
+  // Gluteal volume is sculpted into the continuous torso mesh to avoid intersecting shell seams.
 
   // Separate upper legs with a visible inner-thigh gap.
   const leftLeg=addEllipsoid('left-thigh',[-.245,-.91,.005],[.245,.73,.265],skin,.58,72);
