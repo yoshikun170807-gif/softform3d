@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 0.2</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 0.3</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
@@ -54,27 +54,49 @@ try {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.04;
   stage.appendChild(renderer.domElement);
 
-  scene.add(new THREE.HemisphereLight(0xe8efff, 0x493a35, 2.0));
-  const key = new THREE.DirectionalLight(0xffe4d4, 3.0);
+  scene.add(new THREE.HemisphereLight(0xf0e9e2, 0x514039, 1.65));
+  const key = new THREE.DirectionalLight(0xffe8dc, 3.35);
   key.position.set(-3.5, 5, 4); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xb8d2ff, 2.1);
+  const rim = new THREE.DirectionalLight(0xc5d8f5, 1.65);
   rim.position.set(3, 2.2, -4); scene.add(rim);
   const fill = new THREE.PointLight(0xffb48b, 30, 8);
   fill.position.set(0, 0.5, 3); scene.add(fill);
 
   const root = new THREE.Group(); scene.add(root);
 
+  // Procedural micro skin texture: restrained pore/noise detail, not a flat plastic surface.
+  const texSize = 256;
+  const texData = new Uint8Array(texSize * texSize * 4);
+  let seed = 7319;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i=0; i<texSize*texSize; i++) {
+    const n = Math.round(118 + rand()*46);
+    const j = i*4;
+    texData[j]=n; texData[j+1]=n; texData[j+2]=n; texData[j+3]=255;
+  }
+  const skinBump = new THREE.DataTexture(texData, texSize, texSize, THREE.RGBAFormat);
+  skinBump.wrapS = skinBump.wrapT = THREE.RepeatWrapping;
+  skinBump.repeat.set(2.5, 2.5);
+  skinBump.generateMipmaps = true;
+  skinBump.minFilter = THREE.LinearMipmapLinearFilter;
+  skinBump.magFilter = THREE.LinearFilter;
+  skinBump.needsUpdate = true;
+
   const skin = new THREE.MeshPhysicalMaterial({
-    color:0xc98f78, roughness:0.48, metalness:0,
-    clearcoat:0.08, clearcoatRoughness:0.55,
-    sheen:0.22, sheenColor:new THREE.Color(0xe7a995)
+    color:0xc58b75, roughness:0.56, metalness:0,
+    bumpMap:skinBump, bumpScale:0.026,
+    clearcoat:0.035, clearcoatRoughness:0.68,
+    sheen:0.16, sheenRoughness:0.72,
+    sheenColor:new THREE.Color(0xe6b09b)
   });
   const skinLight = new THREE.MeshPhysicalMaterial({
-    color:0xd39b83, roughness:0.5, sheen:0.18,
-    sheenColor:new THREE.Color(0xf1bba4)
+    color:0xce967f, roughness:0.58,
+    bumpMap:skinBump, bumpScale:0.022,
+    sheen:0.14, sheenRoughness:0.75,
+    sheenColor:new THREE.Color(0xf0bba6)
   });
   const fabric = new THREE.MeshStandardMaterial({
     color:0x202b43, roughness:0.72, metalness:0.02,
@@ -83,30 +105,35 @@ try {
 
   // A softly tapered waist-to-hip volume built from a continuous ring surface.
   function makeTorso() {
-    const rings = 92, around = 128;
+    const rings = 144, around = 192;
     const positions = [], indices = [], uvs = [];
     for (let j=0; j<=rings; j++) {
-      const t=j/rings, y=1.55-t*2.55;
-      const hip=Math.exp(-Math.pow((t-.53)/.25,2));
-      const waist=Math.exp(-Math.pow((t-.12)/.13,2));
-      const thigh=Math.exp(-Math.pow((t-.92)/.18,2));
-      const rx=.48 + .32*hip - .11*waist + .05*thigh;
-      const rz=.34 + .15*hip - .035*waist + .025*thigh;
+      const t=j/rings, y=1.58-t*2.62;
+      // Smooth anatomical profile: waist, iliac flare, hip shelf and upper-thigh transition.
+      const waist = Math.exp(-Math.pow((t-.20)/.13,2));
+      const pelvis = Math.exp(-Math.pow((t-.56)/.25,2));
+      const upperThigh = Math.exp(-Math.pow((t-.94)/.20,2));
+      const lowerRib = Math.exp(-Math.pow((t-.04)/.10,2));
+      const rx = .49 - .105*waist + .255*pelvis + .075*upperThigh + .025*lowerRib;
+      const rz = .355 - .035*waist + .125*pelvis + .035*upperThigh;
       for(let i=0;i<=around;i++){
         const a=i/around*Math.PI*2;
         const ca=Math.cos(a), sa=Math.sin(a);
         const x=rx*ca;
         let z=rz*sa;
-        // Back is negative Z. Add a gentle gluteal projection and a subtle central cleft.
-        if(sa<0){
-          const back=Math.pow(Math.max(0,-sa),5);
-          const cheekLift=Math.exp(-Math.pow((t-.60)/.22,2));
-          z -= .105*back*cheekLift;
-          const cleft=Math.exp(-Math.pow(x/.075,2))*Math.exp(-Math.pow((t-.61)/.20,2));
-          z += .055*back*cleft;
-        }
-        // Lower abdomen and lumbar transition.
-        if(sa>0) z += .035*Math.exp(-Math.pow((t-.28)/.22,2))*sa;
+        const back=Math.pow(Math.max(0,-sa),4);
+        const front=Math.pow(Math.max(0,sa),4);
+        // Natural gluteal fullness and a shallow central cleft, blended into one continuous surface.
+        const gluteMass=Math.exp(-Math.pow((t-.64)/.20,2));
+        const centerBlend=Math.exp(-Math.pow(x/.11,2));
+        z -= .105*back*gluteMass*(1-.34*centerBlend);
+        z += .032*back*centerBlend*gluteMass;
+        // Gentle lower-abdominal contour and lumbar hollow.
+        z += .035*front*Math.exp(-Math.pow((t-.30)/.22,2));
+        z -= .025*back*Math.exp(-Math.pow((t-.28)/.16,2));
+        // Very subtle low-frequency surface variation gives the silhouette a less CAD-perfect finish.
+        const organic = (Math.sin(a*5+t*17)+Math.sin(a*9-t*11)*.45)*.0022;
+        z += organic;
         positions.push(x,y,z);
         uvs.push(i/around,t);
       }
@@ -121,7 +148,6 @@ try {
     g.setIndex(indices); g.computeVertexNormals();
     return g;
   }
-
   const deformables=[];
   function registerDeformable(mesh, strength=1) {
     const g=mesh.geometry, p=g.attributes.position;
@@ -141,12 +167,12 @@ try {
     root.add(mesh); registerDeformable(mesh,strength);
     return mesh;
   }
-  addEllipsoid('left-glute',[-.245,.02,-.365],[.29,.48,.235],skinLight,.85);
-  addEllipsoid('right-glute',[.245,.02,-.365],[.29,.48,.235],skinLight,.85);
+  addEllipsoid('left-glute',[-.245,.00,-.365],[.285,.455,.205],skinLight,.72,64);
+  addEllipsoid('right-glute',[.245,.00,-.365],[.285,.455,.205],skinLight,.72,64);
 
   // Separate upper legs with a visible inner-thigh gap.
-  const leftLeg=addEllipsoid('left-thigh',[-.245,-.91,.005],[.235,.72,.255],skin,.55,56);
-  const rightLeg=addEllipsoid('right-thigh',[.245,-.91,.005],[.235,.72,.255],skin,.55,56);
+  const leftLeg=addEllipsoid('left-thigh',[-.245,-.91,.005],[.245,.73,.265],skin,.58,72);
+  const rightLeg=addEllipsoid('right-thigh',[.245,-.91,.005],[.245,.73,.265],skin,.58,72);
   leftLeg.rotation.z=-.035; rightLeg.rotation.z=.035;
 
   // Simple opaque swimwear panels: coverage is complete; no explicit anatomy is modeled.
