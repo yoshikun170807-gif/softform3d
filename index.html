@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111318">
-<title>SoftForm 3D | Prototype 0.9</title>
+<title>SoftForm 3D | Prototype 1.0</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 0.9</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 1.0</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
@@ -143,14 +143,17 @@ try {
       const waist=Math.exp(-Math.pow((t-.205)/.125,2));
       const pelvis=Math.exp(-Math.pow((t-.505)/.205,2));
       const hipPeak=Math.exp(-Math.pow((t-.565)/.145,2));
-      const thighBlend=smooth(.59,.83,t);
+      const thighBlend=smooth(.555,.805,t);
       const lowerTaper=smooth(.91,1,t);
 
-      const torsoRx=.505-.125*waist+.275*pelvis+.035*hipPeak;
-      // Add depth primarily through the front-back axis, not the side-to-side width.
-      const torsoRz=.355-.028*waist+.225*pelvis+.075*hipPeak;
-      const legRx=.335-.045*lowerTaper;
-      const legRz=.405-.055*lowerTaper;
+      // Bring the waist into proportion with the fuller pelvis, adding a little
+      // lateral width and front-back depth while keeping a visible waist transition.
+      const waistBlend=Math.exp(-Math.pow((t-.34)/.16,2));
+      const torsoRx=.525-.105*waist+.300*pelvis+.045*hipPeak+.025*waistBlend;
+      const torsoRz=.375-.012*waist+.245*pelvis+.085*hipPeak+.035*waistBlend;
+      // Thighs grow with the pelvis instead of pinching abruptly below the hips.
+      const legRx=.375-.040*lowerTaper;
+      const legRz=.435-.050*lowerTaper;
       const legCenter=.225-.015*lowerTaper;
 
       for(let i=0;i<=around;i++){
@@ -166,7 +169,7 @@ try {
         // producing a narrow vase-like centerline.
         const legA=1/Math.sqrt((ca*ca)/(legRx*legRx)+(sa*sa)/(legRz*legRz));
         const lobeBias=Math.pow(side,1.7);
-        const thighRadius=legA*(.90+.16*lobeBias);
+        const thighRadius=legA*(.92+.14*lobeBias);
         let radius=THREE.MathUtils.lerp(torsoRadius,thighRadius,thighBlend);
 
         // Fuller iliac crest and rounded hip shelf.
@@ -183,18 +186,23 @@ try {
 
         // Rear projection creates a rounder gluteal silhouette; front remains
         // gently convex rather than a flat cylindrical wall.
-        const glute=Math.exp(-Math.pow((t-.585)/.175,2));
-        const upperGlute=Math.exp(-Math.pow((t-.535)/.16,2));
-        // Broader posterior fullness creates a round profile and thicker rear view.
-        z -= (.235*glute+.045*upperGlute)*rear*(.78+.22*Math.pow(side,.7));
+        const glute=Math.exp(-Math.pow((t-.585)/.185,2));
+        const upperGlute=Math.exp(-Math.pow((t-.535)/.17,2));
+        // Fullness transitions smoothly from waist through pelvis into the thighs.
+        z -= (.255*glute+.055*upperGlute)*rear*(.78+.22*Math.pow(side,.7));
+        // A restrained posterior center groove: a shallow indentation rather
+        // than a hard seam, visible mainly from the rear at the gluteal center.
+        const cleftCenter=Math.exp(-Math.pow(x/.052,2));
+        const cleftBand=Math.exp(-Math.pow((t-.605)/.135,2));
+        z += .028*rear*cleftCenter*cleftBand;
         // Keep the front gently rounded so the added depth reads as a full pelvis,
         // rather than simply shifting the entire body backward.
         z += .060*front*Math.exp(-Math.pow((t-.46)/.24,2));
 
         // Soft lateral transitions from waist into the hip, with no sharp shelf.
         x += Math.sign(ca)*Math.pow(side,4)*(
-          .018*Math.exp(-Math.pow((t-.48)/.16,2))+
-          .012*Math.exp(-Math.pow((t-.66)/.22,2))
+          .024*Math.exp(-Math.pow((t-.48)/.18,2))+
+          .016*Math.exp(-Math.pow((t-.66)/.24,2))
         );
 
         // Very low-amplitude organic variation, kept subtle for a clean surface.
