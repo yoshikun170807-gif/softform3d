@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111318">
-<title>SoftForm 3D | Prototype 1.0</title>
+<title>SoftForm 3D | Prototype 1.1</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 1.0</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 1.1</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
@@ -129,10 +129,10 @@ try {
     side:THREE.DoubleSide
   });
 
-  // Rounded, reference-guided lower-body form. The waist, pelvis and thighs
-  // are built as one high-resolution surface with distinct front/back depth.
+  // v1.1: smoother pelvis-to-thigh silhouette with fuller paired upper thighs.
+  // The form remains one continuous high-resolution surface to avoid shell seams.
   function makeTorso() {
-    const rings=300, around=320;
+    const rings=360, around=360;
     const positions=[], indices=[], uvs=[];
     const smooth=(a,b,x)=>THREE.MathUtils.smoothstep(x,a,b);
 
@@ -143,18 +143,18 @@ try {
       const waist=Math.exp(-Math.pow((t-.205)/.125,2));
       const pelvis=Math.exp(-Math.pow((t-.505)/.205,2));
       const hipPeak=Math.exp(-Math.pow((t-.565)/.145,2));
-      const thighBlend=smooth(.555,.805,t);
-      const lowerTaper=smooth(.91,1,t);
+      const thighBlend=smooth(.515,.805,t);
+      const lowerTaper=smooth(.885,1,t);
+      const thighBand=Math.exp(-Math.pow((t-.785)/.19,2));
 
-      // Bring the waist into proportion with the fuller pelvis, adding a little
-      // lateral width and front-back depth while keeping a visible waist transition.
+      // Preserve the defined waist while giving the pelvis more front-back depth.
       const waistBlend=Math.exp(-Math.pow((t-.34)/.16,2));
-      const torsoRx=.525-.105*waist+.300*pelvis+.045*hipPeak+.025*waistBlend;
-      const torsoRz=.375-.012*waist+.245*pelvis+.085*hipPeak+.035*waistBlend;
-      // Thighs grow with the pelvis instead of pinching abruptly below the hips.
-      const legRx=.375-.040*lowerTaper;
-      const legRz=.435-.050*lowerTaper;
-      const legCenter=.225-.015*lowerTaper;
+      const torsoRx=.525-.105*waist+.315*pelvis+.052*hipPeak+.025*waistBlend;
+      const torsoRz=.375-.012*waist+.285*pelvis+.105*hipPeak+.035*waistBlend;
+
+      // Upper thighs are fuller in both width and depth, then taper gradually.
+      const legRx=.465-.055*lowerTaper;
+      const legRz=.485-.055*lowerTaper;
 
       for(let i=0;i<=around;i++){
         const a=i/around*Math.PI*2;
@@ -163,50 +163,58 @@ try {
         const front=Math.max(0,sa);
         const rear=Math.max(0,-sa);
 
-        const torsoRadius=1/Math.sqrt((ca*ca)/(torsoRx*torsoRx)+(sa*sa)/(torsoRz*torsoRz));
+        const torsoRadius=1/Math.sqrt(
+          (ca*ca)/(torsoRx*torsoRx)+(sa*sa)/(torsoRz*torsoRz)
+        );
+        const legRadius=1/Math.sqrt(
+          (ca*ca)/(legRx*legRx)+(sa*sa)/(legRz*legRz)
+        );
 
-        // Broad paired thigh lobes. Their inner edges meet softly instead of
-        // producing a narrow vase-like centerline.
-        const legA=1/Math.sqrt((ca*ca)/(legRx*legRx)+(sa*sa)/(legRz*legRz));
-        const lobeBias=Math.pow(side,1.7);
-        const thighRadius=legA*(.92+.14*lobeBias);
-        let radius=THREE.MathUtils.lerp(torsoRadius,thighRadius,thighBlend);
+        // Slightly stronger lateral lobes give each thigh its own volume.
+        const lobeBias=Math.pow(side,1.45);
+        const pairedThighRadius=legRadius*(.94+.17*lobeBias);
+        let radius=THREE.MathUtils.lerp(torsoRadius,pairedThighRadius,thighBlend);
+        radius += .045*thighBand*Math.pow(side,1.6);
 
-        // Fuller iliac crest and rounded hip shelf.
-        radius += .028*Math.exp(-Math.pow((t-.535)/.16,2))*Math.pow(side,3);
-        radius *= 1-.10*lowerTaper;
+        // Rounded hip shelf blends into the outer upper thighs without a hard ledge.
+        radius += .035*Math.exp(-Math.pow((t-.545)/.16,2))*Math.pow(side,2.7);
+        radius *= 1-.075*lowerTaper;
 
         let x=radius*ca;
         let z=radius*sa;
 
-        // A shallow, broad inter-thigh valley on both front and rear surfaces.
-        const centerGap=Math.exp(-Math.pow(x/.105,2));
-        const split=thighBlend*.34*centerGap;
+        // A restrained central valley separates the paired thigh masses.
+        const centerGap=Math.exp(-Math.pow(x/.075,2));
+        const split=thighBlend*.22*centerGap;
         z *= (1-split);
 
-        // Rear projection creates a rounder gluteal silhouette; front remains
-        // gently convex rather than a flat cylindrical wall.
-        const glute=Math.exp(-Math.pow((t-.585)/.185,2));
-        const upperGlute=Math.exp(-Math.pow((t-.535)/.17,2));
-        // Fullness transitions smoothly from waist through pelvis into the thighs.
-        z -= (.255*glute+.055*upperGlute)*rear*(.78+.22*Math.pow(side,.7));
-        // A restrained posterior center groove: a shallow indentation rather
-        // than a hard seam, visible mainly from the rear at the gluteal center.
-        const cleftCenter=Math.exp(-Math.pow(x/.052,2));
-        const cleftBand=Math.exp(-Math.pow((t-.605)/.135,2));
-        z += .028*rear*cleftCenter*cleftBand;
-        // Keep the front gently rounded so the added depth reads as a full pelvis,
-        // rather than simply shifting the entire body backward.
-        z += .060*front*Math.exp(-Math.pow((t-.46)/.24,2));
+        // Deeper, rounder posterior projection with a broad transition into the thighs.
+        const glute=Math.exp(-Math.pow((t-.585)/.19,2));
+        const upperGlute=Math.exp(-Math.pow((t-.535)/.18,2));
+        const lowerGluteBlend=Math.exp(-Math.pow((t-.705)/.17,2));
+        z -= (.305*glute+.075*upperGlute+.045*lowerGluteBlend)
+             *rear*(.80+.20*Math.pow(side,.7));
 
-        // Soft lateral transitions from waist into the hip, with no sharp shelf.
+        // Softly visible rear cleft, fading before it becomes a sharp seam.
+        const cleftCenter=Math.exp(-Math.pow(x/.060,2));
+        const cleftBand=Math.exp(-Math.pow((t-.625)/.145,2));
+        z += .043*rear*cleftCenter*cleftBand;
+
+        // A subtle front separation keeps the paired thighs readable from all angles.
+        const frontCenter=Math.exp(-Math.pow(x/.070,2));
+        z -= .018*front*frontCenter*thighBand;
+
+        // Keep the lower abdomen and front pelvis gently convex.
+        z += .075*front*Math.exp(-Math.pow((t-.46)/.25,2));
+
+        // Smooth lateral waist-to-hip and hip-to-thigh transitions.
         x += Math.sign(ca)*Math.pow(side,4)*(
-          .024*Math.exp(-Math.pow((t-.48)/.18,2))+
-          .016*Math.exp(-Math.pow((t-.66)/.24,2))
+          .030*Math.exp(-Math.pow((t-.48)/.19,2))+
+          .026*Math.exp(-Math.pow((t-.68)/.22,2))
         );
 
-        // Very low-amplitude organic variation, kept subtle for a clean surface.
-        z += (Math.sin(a*4+t*11)+Math.sin(a*7-t*8)*.3)*.0008;
+        // Tiny organic variation only; no visible surface spikes.
+        z += (Math.sin(a*4+t*11)+Math.sin(a*7-t*8)*.3)*.00055;
 
         positions.push(x,y,z);
         uvs.push(i/around,t);
@@ -234,8 +242,9 @@ try {
       const y=base[i*3+1];
       const t=THREE.MathUtils.clamp((1.58-y)/3.82,0,1);
       const waist=Math.exp(-Math.pow((t-.205)/.14,2));
-      const hip=Math.exp(-Math.pow((t-.57)/.22,2));
-      softness[i]=THREE.MathUtils.clamp(1.0-.22*waist+.20*hip,.72,1.22);
+      const hip=Math.exp(-Math.pow((t-.60)/.23,2));
+      const upperThigh=Math.exp(-Math.pow((t-.79)/.19,2));
+      softness[i]=THREE.MathUtils.clamp(1.0-.22*waist+.16*hip+.10*upperThigh,.72,1.24);
     }
     deformables.push({mesh,base,velocity,strength,softness});
     return mesh;
