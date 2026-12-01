@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111318">
-<title>SoftForm 3D | Prototype 0.8</title>
+<title>SoftForm 3D | Prototype 0.9</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 0.8</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 0.9</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
@@ -147,9 +147,10 @@ try {
       const lowerTaper=smooth(.91,1,t);
 
       const torsoRx=.505-.125*waist+.275*pelvis+.035*hipPeak;
-      const torsoRz=.355-.028*waist+.145*pelvis+.035*hipPeak;
+      // Add depth primarily through the front-back axis, not the side-to-side width.
+      const torsoRz=.355-.028*waist+.225*pelvis+.075*hipPeak;
       const legRx=.335-.045*lowerTaper;
-      const legRz=.365-.055*lowerTaper;
+      const legRz=.405-.055*lowerTaper;
       const legCenter=.225-.015*lowerTaper;
 
       for(let i=0;i<=around;i++){
@@ -183,8 +184,12 @@ try {
         // Rear projection creates a rounder gluteal silhouette; front remains
         // gently convex rather than a flat cylindrical wall.
         const glute=Math.exp(-Math.pow((t-.585)/.175,2));
-        z -= .135*rear*glute*(.72+.28*Math.pow(side,.7));
-        z += .042*front*Math.exp(-Math.pow((t-.43)/.23,2));
+        const upperGlute=Math.exp(-Math.pow((t-.535)/.16,2));
+        // Broader posterior fullness creates a round profile and thicker rear view.
+        z -= (.235*glute+.045*upperGlute)*rear*(.78+.22*Math.pow(side,.7));
+        // Keep the front gently rounded so the added depth reads as a full pelvis,
+        // rather than simply shifting the entire body backward.
+        z += .060*front*Math.exp(-Math.pow((t-.46)/.24,2));
 
         // Soft lateral transitions from waist into the hip, with no sharp shelf.
         x += Math.sign(ca)*Math.pow(side,4)*(
@@ -243,22 +248,8 @@ try {
 
   // Thighs are now part of the continuous torso mesh, so the hip-to-leg transition has no overlapping shell seam.
 
-  // Simple opaque swimwear panels: coverage is complete; no explicit anatomy is modeled.
-  function panel(points, material) {
-    const shape=new THREE.Shape();
-    shape.moveTo(points[0][0],points[0][1]);
-    for(let i=1;i<points.length;i++) shape.lineTo(points[i][0],points[i][1]);
-    shape.closePath();
-    const geo=new THREE.ShapeGeometry(shape,24);
-    const mesh=new THREE.Mesh(geo,material);
-    mesh.position.z=.365; mesh.rotation.x=0;
-    root.add(mesh); return mesh;
-  }
-  panel([[-.31,.49],[.31,.49],[.20,.18],[.09,-.05],[-.09,-.05],[-.20,.18]],fabric);
-  // Waist band and side straps.
-  const bandGeo=new THREE.TorusGeometry(.49,.025,10,96);
-  const band=new THREE.Mesh(bandGeo,fabric);
-  band.position.set(0,.50,0); band.rotation.x=Math.PI/2; band.scale.set(1,.72,1); root.add(band);
+  // Clothing overlays removed in v0.9: the previous flat panels and waist band
+  // intersected the sculpted surface and created visible gray/navy protrusions.
 
   // Ground plane and understated studio ring.
   const floor=new THREE.Mesh(new THREE.CircleGeometry(2.4,80),
