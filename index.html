@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111318">
-<title>SoftForm 3D | Prototype 0.5</title>
+<title>SoftForm 3D | Prototype 0.6</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="status">SOFTFORM 3D · PROTOTYPE 0.5</div>
+<div id="status">SOFTFORM 3D · PROTOTYPE 0.6</div>
 <div id="hint">ドラッグ：回転　·　タップ：柔らかく押す</div>
 <div id="error">3Dライブラリを読み込めませんでした。<br>インターネット接続を確認して再読み込みしてください。</div>
 <script type="importmap">
@@ -129,46 +129,52 @@ try {
     side:THREE.DoubleSide
   });
 
-  // A softly tapered waist-to-hip volume built from a continuous ring surface.
+  // One continuous torso-to-upper-leg surface. The lower cross-section
+  // gradually becomes two softly joined thigh lobes, avoiding a hard waist/leg seam.
   function makeTorso() {
-    const rings = 192, around = 256;
+    const rings = 240, around = 256;
     const positions = [], indices = [], uvs = [];
     for (let j=0; j<=rings; j++) {
-      const t=j/rings, y=1.58-t*2.62;
-      // Smooth anatomical profile: waist, iliac flare, hip shelf and upper-thigh transition.
+      const t=j/rings;
+      const y=1.58-t*3.70; // extends below the stage floor so no open torso cut is visible
       const waist = Math.exp(-Math.pow((t-.20)/.13,2));
-      const pelvis = Math.exp(-Math.pow((t-.56)/.25,2));
-      const upperThigh = Math.exp(-Math.pow((t-.94)/.20,2));
+      const pelvis = Math.exp(-Math.pow((t-.48)/.23,2));
       const lowerRib = Math.exp(-Math.pow((t-.04)/.10,2));
-      const rx = .49 - .105*waist + .255*pelvis + .075*upperThigh + .025*lowerRib;
-      const rz = .355 - .035*waist + .125*pelvis + .035*upperThigh;
+      const thighBlend = THREE.MathUtils.smoothstep(t,.64,.88);
+      const upperThigh = Math.exp(-Math.pow((t-.83)/.25,2));
+      const rx = .49 - .105*waist + .245*pelvis + .065*upperThigh + .025*lowerRib;
+      const rz = .355 - .035*waist + .115*pelvis + .025*upperThigh;
+      // Taper only at the far lower edge, well below the visible thigh area.
+      const endFade = 1 - .18*THREE.MathUtils.smoothstep(t,.96,1);
       for(let i=0;i<=around;i++){
         const a=i/around*Math.PI*2;
         const ca=Math.cos(a), sa=Math.sin(a);
-        // A subtle iliac flare and softer lateral transitions keep the silhouette
-        // from reading as a mathematically perfect vase.
-        const side = Math.pow(Math.abs(ca), 5);
-        const iliac = Math.exp(-Math.pow((t-.49)/.15,2));
-        const hipBlend = Math.exp(-Math.pow((t-.68)/.23,2));
-        const localRx = rx + side*(.018*iliac + .012*hipBlend);
+        const side=Math.pow(Math.abs(ca),5);
+        const iliac=Math.exp(-Math.pow((t-.47)/.15,2));
+        const hipBlend=Math.exp(-Math.pow((t-.64)/.23,2));
+        const localRx=(rx + side*(.018*iliac + .012*hipBlend))*endFade;
         const x=localRx*ca;
         let z=rz*sa;
         const back=Math.pow(Math.max(0,-sa),4);
         const front=Math.pow(Math.max(0,sa),4);
-        // Natural gluteal fullness and a shallow central cleft, blended into one continuous surface.
-        const gluteMass=Math.exp(-Math.pow((t-.64)/.20,2));
+
+        // Create a gentle front-and-back cleft between the thighs as the pelvis
+        // transitions into a connected, two-lobed upper-leg cross-section.
+        const innerGap=Math.exp(-Math.pow(ca/.24,2));
+        const split=thighBlend*.76*innerGap;
+        z *= (1-split);
+
+        const gluteMass=Math.exp(-Math.pow((t-.57)/.20,2));
         const centerBlend=Math.exp(-Math.pow(x/.11,2));
-        z -= .105*back*gluteMass*(1-.34*centerBlend);
-        z += .032*back*centerBlend*gluteMass;
-        // Gentle lower-abdominal contour and lumbar hollow.
-        z += .035*front*Math.exp(-Math.pow((t-.30)/.22,2));
-        z -= .025*back*Math.exp(-Math.pow((t-.28)/.16,2));
-        // Gentle abdominal plane and lumbar transition, blended into the base volume.
-        z += .012*front*Math.exp(-Math.pow((t-.40)/.19,2));
-        z -= .010*back*Math.exp(-Math.pow((t-.43)/.20,2));
-        // Very subtle low-frequency surface variation gives the silhouette a less CAD-perfect finish.
-        const organic = (Math.sin(a*5+t*17)+Math.sin(a*9-t*11)*.45)*.0015;
-        z += organic;
+        z -= .095*back*gluteMass*(1-.34*centerBlend);
+        z += .026*back*centerBlend*gluteMass;
+        z += .030*front*Math.exp(-Math.pow((t-.29)/.22,2));
+        z -= .022*back*Math.exp(-Math.pow((t-.27)/.16,2));
+        z += .010*front*Math.exp(-Math.pow((t-.39)/.19,2));
+        z -= .009*back*Math.exp(-Math.pow((t-.42)/.20,2));
+
+        // Subtle low-frequency variation avoids a perfectly manufactured silhouette.
+        z += (Math.sin(a*5+t*17)+Math.sin(a*9-t*11)*.45)*.0013;
         positions.push(x,y,z);
         uvs.push(i/around,t);
       }
@@ -180,7 +186,8 @@ try {
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
-    g.setIndex(indices); g.computeVertexNormals();
+    g.setIndex(indices);
+    g.computeVertexNormals();
     return g;
   }
   const deformables=[];
@@ -204,10 +211,7 @@ try {
   }
   // Gluteal volume is sculpted into the continuous torso mesh to avoid intersecting shell seams.
 
-  // Separate upper legs with a visible inner-thigh gap.
-  const leftLeg=addEllipsoid('left-thigh',[-.245,-.91,.005],[.245,.73,.265],skin,.58,72);
-  const rightLeg=addEllipsoid('right-thigh',[.245,-.91,.005],[.245,.73,.265],skin,.58,72);
-  leftLeg.rotation.z=-.035; rightLeg.rotation.z=.035;
+  // Thighs are now part of the continuous torso mesh, so the hip-to-leg transition has no overlapping shell seam.
 
   // Simple opaque swimwear panels: coverage is complete; no explicit anatomy is modeled.
   function panel(points, material) {
@@ -229,15 +233,15 @@ try {
   // Ground plane and understated studio ring.
   const floor=new THREE.Mesh(new THREE.CircleGeometry(2.4,80),
     new THREE.MeshBasicMaterial({color:0x171b22}));
-  floor.rotation.x=-Math.PI/2; floor.position.y=-1.72; scene.add(floor);
+  floor.rotation.x=-Math.PI/2; floor.position.y=-2.12; scene.add(floor);
   const ring=new THREE.Mesh(new THREE.TorusGeometry(1.35,.008,8,100),
     new THREE.MeshBasicMaterial({color:0x394354,transparent:true,opacity:.55}));
-  ring.rotation.x=Math.PI/2; ring.position.y=-1.70; scene.add(ring);
+  ring.rotation.x=Math.PI/2; ring.position.y=-2.10; scene.add(ring);
 
   // Soft contact shadow.
   const shadow=new THREE.Mesh(new THREE.CircleGeometry(.95,64),
     new THREE.MeshBasicMaterial({color:0x050609,transparent:true,opacity:.42}));
-  shadow.rotation.x=-Math.PI/2; shadow.scale.set(1.25,.62,1); shadow.position.set(0,-1.695,0); scene.add(shadow);
+  shadow.rotation.x=-Math.PI/2; shadow.scale.set(1.25,.62,1); shadow.position.set(0,-2.095,0); scene.add(shadow);
 
   // Pointer interaction: drag orbits; a short tap applies a local spring impulse.
   const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2();
